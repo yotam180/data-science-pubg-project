@@ -524,6 +524,25 @@ class Collect:
                         db.commit()
                         print(f"  [{total_done}] {mid}  ok  ({num_real} real players)")
                         done += 1
+                except requests.HTTPError as exc:
+                    code = exc.response.status_code if exc.response is not None else 0
+                    if code == 403:
+                        # CDN URL has expired — mark skipped so we never retry it
+                        db.execute(
+                            "UPDATE matches SET status='skipped', claimed_at=NULL, error='CDN 403 - URL expired' WHERE match_id=?",
+                            (mid,)
+                        )
+                        db.commit()
+                        print(f"  [{total_done}] {mid}  skipped  (CDN URL expired)")
+                        bot_skipped += 1
+                    else:
+                        db.execute(
+                            "UPDATE matches SET status='pending_telem', claimed_at=NULL, error=? WHERE match_id=?",
+                            (f"HTTP {code}", mid)
+                        )
+                        db.commit()
+                        print(f"  [{total_done}] {mid}  error  (HTTP {code})")
+                        errors += 1
                 except Exception as exc:
                     db.execute(
                         "UPDATE matches SET status='pending_telem', claimed_at=NULL, error=? WHERE match_id=?",
