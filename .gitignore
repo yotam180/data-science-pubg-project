@@ -1,0 +1,39 @@
+# Secrets
+.env
+*.pem
+
+# Data directories — never commit raw/processed data or pipeline state
+data/
+
+# Temporary working files
+tmp_*
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Resources submodule (separate git repo, historical reference only)
+resources/PUBG_data_collection/

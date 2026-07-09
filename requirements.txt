@@ -1,0 +1,5 @@
+fire
+pandas
+pyarrow
+python-dotenv
+requests
