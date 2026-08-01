@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 PUBG Data Collection — entry point.
-See docs/collection-howto.md for full usage.
+See docs/pipeline/collection-howto.md for full usage.
 
     python collect.py collect samples
     python collect.py collect matches [--limit N]
@@ -22,9 +22,9 @@ See docs/collection-howto.md for full usage.
 
 import fire
 
-from src.collect_cmds import Collect
+from src.collection.collect_cmds import Collect
 from src.config import get_api_key
-from src.debug_cmds import Debug
+from src.debug.debug_cmds import Debug
 
 
 class CLI:

@@ -3,7 +3,7 @@
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-from .config import STATE_DB
+from ..config import STATE_DB
 
 
 def _utcnow() -> str:

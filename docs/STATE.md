@@ -30,23 +30,23 @@
       LogHeal: secondary prosocial / preparation signal.
       LogPlayerAttack: combat activity proxy, partially redundant with TakeDamage.
 
-- [ ] Verify revive DV excludes bot revivers
-      revives.parquet join currently sets revived=1 for any revive including bots.
-      Filter revives to reviver.type == "user" before building episodes,
-      otherwise a bot revive is counted as the prosocial outcome we're measuring.
+- [x] Verify revive DV excludes bot revivers
+      Upgraded to trichotomous outcome: 0=death, 1=human-revive, 2=bot-revive.
+      Bot revivers are identified by cross-referencing reviver_id against roster
+      where player_type == "user". See src/features/build_episodes.py.
 
-- [ ] Add episode-level bot filter
-      Exclude any knock episode where at least one alive teammate is type == "user_ai".
-      Bots attempt revives at fixed AI probability, confounding n_alive_teammates.
-      Apply filter when building the episode feature table.
+- [x] Add episode-level bot filter
+      Decided NOT to filter — instead bot presence is a covariate (n_alive_bot_teammates).
+      Bot revivals are outcome=2; episodes with bots present test whether bots
+      substitute for human prosocial behaviour. See docs/analysis/ideation-alignment.md.
 
-- [ ] Build full DBNO episode feature table
-      One row per knock episode. Join knocks + revives + kills + positions + game_state.
-      Features: n_alive_teammates, min_dist_to_victim, n_within_100m,
-      n_other_downed_teammates, attacker_distance_m, dist_to_zone_edge_m,
+- [x] Build full DBNO episode feature table
+      Built in src/features/build_episodes.py → data/processed/episodes.parquet.
+      Features: n_alive_human_teammates, n_alive_bot_teammates, attacker_dist_m,
+      n_other_downed_teammates, teammate_knocked_recently, dist_to_zone_edge_m,
       safety_zone_radius_m, elapsed_time_s, num_alive_players, num_alive_teams,
-      teammate_knocked_recently, map_name.
-      DV: revived (bool), episode_duration_s.
+      min_dist_human_m, n_human_within_50/100/200m, min_dist_bot_m, n_bot_within_50/100/200m,
+      map_name, weapon, damage_type. DV: outcome (trichotomous), episode_duration_s.
 
 - [ ] Build premade squad proxy features
       (a) Intra-team parachute landing spread: mean pairwise distance between

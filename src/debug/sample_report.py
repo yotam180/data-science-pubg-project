@@ -1,6 +1,6 @@
 """
-One-off script: pull real data samples and write docs/sample-data-report.md
-Run from project root: python make_sample_report.py
+One-off script: pull real data samples and write docs/reference/sample-data-report.md
+Run from project root: python src/debug/sample_report.py
 """
 
 import gzip
@@ -11,15 +11,18 @@ from pathlib import Path
 
 import pandas as pd
 
-ROOT        = Path(__file__).parent
-DB_PATH     = ROOT / "data/state/collection.db"
-RAW_TELEM   = ROOT / "data/raw/telemetry"
-RAW_MATCHES = ROOT / "data/raw/matches"
-PROCESSED   = ROOT / "data/processed"
-POSITIONS   = PROCESSED / "positions"
-OUT_PATH    = ROOT / "docs/sample-data-report.md"
+from ..config import (
+    POSITIONS_DIR as POSITIONS,
+    PROCESSED_DIR as PROCESSED,
+    RAW_DIR as RAW_TELEM,
+    RAW_MATCHES_DIR as RAW_MATCHES,
+    STATE_DB as DB_PATH,
+)
 
-db = sqlite3.connect(DB_PATH)
+ROOT     = Path(__file__).parent.parent.parent   # src/debug/ -> src/ -> project root
+OUT_PATH = ROOT / "docs/reference/sample-data-report.md"
+
+db = sqlite3.connect(DB_PATH)  # DB_PATH is a Path object; sqlite3 accepts it
 db.row_factory = sqlite3.Row
 
 lines = []

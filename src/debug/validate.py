@@ -1,9 +1,16 @@
-import pyarrow.parquet as pq
-import sqlite3
 import os
+import sqlite3
 
-db = sqlite3.connect("/home/ec2-user/pubg/data/state/collection.db")
-BASE = "/home/ec2-user/pubg/data"
+import pyarrow.parquet as pq
+
+from ..config import (
+    POSITIONS_DIR,
+    PROCESSED_DIR,
+    RAW_DIR,
+    RAW_MATCHES_DIR,
+    RAW_PLAYERS_DIR,
+    STATE_DB,
+)
 
 
 def filestems(directory, ext):
@@ -17,6 +24,8 @@ def filestems(directory, ext):
     return result
 
 
+db = sqlite3.connect(STATE_DB)
+
 print("Loading DB...", flush=True)
 
 # 1. Match metadata files
@@ -26,7 +35,7 @@ need_meta = {
         "SELECT match_id FROM matches WHERE status NOT IN ('pending_meta','in_progress_meta','skipped')"
     )
 }
-have_meta = filestems(f"{BASE}/raw/matches", "json.gz")
+have_meta = filestems(RAW_MATCHES_DIR, "json.gz")
 missing_meta = sorted(need_meta - have_meta)
 
 # 2. Telemetry files
@@ -36,14 +45,14 @@ need_telem = {
         "SELECT match_id FROM matches WHERE status IN ('telem_fetched','processed')"
     )
 }
-have_telem = filestems(f"{BASE}/raw/telemetry", "json.gz")
+have_telem = filestems(RAW_DIR, "json.gz")
 missing_telem = sorted(need_telem - have_telem)
 
 # 3. Position parquets
 processed_ids = {
     r[0] for r in db.execute("SELECT match_id FROM matches WHERE status='processed'")
 }
-have_positions = filestems(f"{BASE}/processed/positions", "parquet")
+have_positions = filestems(POSITIONS_DIR, "parquet")
 missing_positions = sorted(processed_ids - have_positions)
 
 # 4. Player lifetime files
@@ -56,17 +65,17 @@ not_found_accts = {
 pending_accts_count = db.execute(
     "SELECT COUNT(*) FROM players WHERE status NOT IN ('fetched','not_found')"
 ).fetchone()[0]
-have_player_files = filestems(f"{BASE}/raw/players_lifetime", "json.gz")
+have_player_files = filestems(RAW_PLAYERS_DIR, "json.gz")
 missing_player_files = sorted(fetched_accts - have_player_files)
 
 print("DB loaded. Reading parquets...", flush=True)
 
 # 5. Roster coverage
-roster_path = f"{BASE}/processed/roster.parquet"
+roster_path = PROCESSED_DIR / "roster.parquet"
 roster_cols, roster_rows, roster_match_count = [], 0, 0
 processed_not_in_roster, roster_players_no_file = [], []
 roster_total_players = 0
-if os.path.exists(roster_path):
+if roster_path.exists():
     rt = pq.read_table(roster_path)
     roster_cols = rt.schema.names
     roster_rows = len(rt)
@@ -92,8 +101,8 @@ if os.path.exists(roster_path):
 # 6. Parquet row counts
 pq_counts = {}
 for fname in ["knocks", "kills", "revives", "game_state", "matches", "roster"]:
-    path = f"{BASE}/processed/{fname}.parquet"
-    if os.path.exists(path):
+    path = PROCESSED_DIR / f"{fname}.parquet"
+    if path.exists():
         pq_counts[fname] = len(pq.read_table(path))
 
 print("Done.", flush=True)

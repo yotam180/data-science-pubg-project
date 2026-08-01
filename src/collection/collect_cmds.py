@@ -17,11 +17,20 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 import requests
 
-from .api      import api_get, match_url, player_lifetime_url, player_url, samples_url
-from .config   import ALLOWED_GAME_MODES, MIN_REAL_PLAYERS, POSITIONS_DIR, RAW_DIR, RAW_MATCHES_DIR, RAW_PLAYERS_DIR, RAW_PLAYERS_MATCHES_DIR, get_api_headers
-from .db       import claim_one, get_db
-from .parser   import parse_match_meta, parse_telemetry
-from .storage  import append_parquet
+from .api import api_get, match_url, player_lifetime_url, player_url, samples_url
+from ..config import (
+    ALLOWED_GAME_MODES,
+    MIN_REAL_PLAYERS,
+    POSITIONS_DIR,
+    RAW_DIR,
+    RAW_MATCHES_DIR,
+    RAW_PLAYERS_DIR,
+    RAW_PLAYERS_MATCHES_DIR,
+    get_api_headers,
+)
+from .db import claim_one, get_db
+from ..parsing.parser import parse_match_meta, parse_telemetry
+from ..storage import append_parquet
 
 
 def _now() -> str:
@@ -45,30 +54,36 @@ class Collect:
         Args:
             key: API key index (1 = PUBG_API_KEY, 2 = PUBG_API_KEY_2, ...).
         """
-        db        = get_db()
-        headers   = get_api_headers(key)
+        db = get_db()
+        headers = get_api_headers(key)
         total_new = 0
 
         for days_ago in range(1, 14):
             window_dt = datetime.now(timezone.utc) - timedelta(days=days_ago)
-            date_str  = window_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
-            label     = window_dt.strftime("%Y-%m-%d")
+            date_str = window_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+            label = window_dt.strftime("%Y-%m-%d")
             print(f"Samples {label} (day -{days_ago}) ...", end=" ", flush=True)
 
             try:
-                data = api_get(samples_url(), params={"filter[createdAt-start]": date_str}, headers=headers)
-                ids  = [m["id"] for m in data["data"]["relationships"]["matches"]["data"]]
-                new  = 0
+                data = api_get(
+                    samples_url(),
+                    params={"filter[createdAt-start]": date_str},
+                    headers=headers,
+                )
+                ids = [
+                    m["id"] for m in data["data"]["relationships"]["matches"]["data"]
+                ]
+                new = 0
                 for mid in ids:
                     cur = db.execute(
                         "INSERT OR IGNORE INTO matches (match_id, status) VALUES (?, 'pending_meta')",
-                        (mid,)
+                        (mid,),
                     )
                     new += cur.rowcount
                 db.execute(
                     "INSERT INTO samples_calls "
                     "(date_window, called_at, match_ids_returned, new_ids_added) VALUES (?,?,?,?)",
-                    (label, _now(), len(ids), new)
+                    (label, _now(), len(ids), new),
                 )
                 db.commit()
                 total_new += new
@@ -88,7 +103,7 @@ class Collect:
             key:   API key index (1 = PUBG_API_KEY, 2 = PUBG_API_KEY_2, ...).
             limit: Stop after this many API calls (default: unlimited).
         """
-        db      = get_db()
+        db = get_db()
         headers = get_api_headers(key)
         RAW_MATCHES_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -100,7 +115,9 @@ class Collect:
             print("Queue is empty. Run:  python collect.py collect samples")
             return
 
-        print(f"key={key}  pending={pending:,}  {'limit=' + str(limit) if limit else 'no limit'}\n")
+        print(
+            f"key={key}  pending={pending:,}  {'limit=' + str(limit) if limit else 'no limit'}\n"
+        )
 
         fetched = skipped = errors = done = 0
 
@@ -125,26 +142,35 @@ class Collect:
                         json.dump(data, f)
                     tmp.rename(raw_path)
 
-                attrs      = data["data"]["attributes"]
+                attrs = data["data"]["attributes"]
                 match_type = attrs.get("matchType", "")
-                game_mode  = attrs.get("gameMode", "")
-                telem_url  = next(
-                    (item["attributes"]["URL"]
-                     for item in data.get("included", [])
-                     if item["type"] == "asset"),
-                    None
+                game_mode = attrs.get("gameMode", "")
+                telem_url = next(
+                    (
+                        item["attributes"]["URL"]
+                        for item in data.get("included", [])
+                        if item["type"] == "asset"
+                    ),
+                    None,
                 )
                 common = (
-                    match_type, game_mode,
-                    attrs.get("mapName"), attrs.get("duration"), attrs.get("createdAt"),
+                    match_type,
+                    game_mode,
+                    attrs.get("mapName"),
+                    attrs.get("duration"),
+                    attrs.get("createdAt"),
                     telem_url,
                     1 if attrs.get("isCustomMatch") else 0,
-                    attrs.get("seasonState"), attrs.get("shardId"), attrs.get("titleId"),
-                    _now(), mid,
+                    attrs.get("seasonState"),
+                    attrs.get("shardId"),
+                    attrs.get("titleId"),
+                    _now(),
+                    mid,
                 )
 
                 if match_type != "official" or game_mode not in ALLOWED_GAME_MODES:
-                    db.execute("""
+                    db.execute(
+                        """
                         UPDATE matches SET
                             status='skipped', claimed_at=NULL,
                             match_type=?, game_mode=?, map_name=?,
@@ -152,12 +178,15 @@ class Collect:
                             is_custom_match=?, season_state=?, shard_id=?, title_id=?,
                             meta_fetched_at=?
                         WHERE match_id=?
-                    """, common)
+                    """,
+                        common,
+                    )
                     db.commit()
                     print(f"skipped  ({match_type}/{game_mode})")
                     skipped += 1
                 else:
-                    db.execute("""
+                    db.execute(
+                        """
                         UPDATE matches SET
                             status='pending_telem', claimed_at=NULL,
                             match_type=?, game_mode=?, map_name=?,
@@ -165,7 +194,9 @@ class Collect:
                             is_custom_match=?, season_state=?, shard_id=?, title_id=?,
                             meta_fetched_at=?
                         WHERE match_id=?
-                    """, common)
+                    """,
+                        common,
+                    )
                     db.commit()
                     print(f"queued   ({attrs.get('mapName')})")
                     fetched += 1
@@ -174,7 +205,7 @@ class Collect:
                 code = exc.response.status_code if exc.response is not None else "?"
                 db.execute(
                     "UPDATE matches SET status='pending_meta', claimed_at=NULL, error=? WHERE match_id=?",
-                    (f"HTTP {code}", mid)
+                    (f"HTTP {code}", mid),
                 )
                 db.commit()
                 print(f"error    (HTTP {code})")
@@ -183,7 +214,7 @@ class Collect:
             except Exception as exc:
                 db.execute(
                     "UPDATE matches SET status='pending_meta', claimed_at=NULL, error=? WHERE match_id=?",
-                    (str(exc)[:200], mid)
+                    (str(exc)[:200], mid),
                 )
                 db.commit()
                 print(f"error    ({exc})")
@@ -217,14 +248,14 @@ class Collect:
         if limit:
             rows = rows[:limit]
 
-        total  = len(rows)
+        total = len(rows)
         errors = 0
         print(f"Parsing participant stats for {total:,} matches …\n")
 
         batches = []
 
         for i, row in enumerate(rows, 1):
-            mid  = row["match_id"]
+            mid = row["match_id"]
             path = RAW_MATCHES_DIR / f"{mid}.json.gz"
             print(f"  {_pad(i, total)} {mid}", end="  ", flush=True)
 
@@ -243,13 +274,15 @@ class Collect:
 
                 db.execute(
                     "UPDATE matches SET meta_parsed_at=? WHERE match_id=?",
-                    (_now(), mid)
+                    (_now(), mid),
                 )
                 db.commit()
                 print(f"ok  ({len(parsed['participants'])} participants)")
 
             except Exception as exc:
-                db.execute("UPDATE matches SET error=? WHERE match_id=?", (str(exc)[:200], mid))
+                db.execute(
+                    "UPDATE matches SET error=? WHERE match_id=?", (str(exc)[:200], mid)
+                )
                 db.commit()
                 print(f"error  ({exc})")
                 errors += 1
@@ -280,13 +313,13 @@ class Collect:
             print(f"No new match files to scan. Players in queue: {total_p:,}")
             return
 
-        total      = len(rows)
-        new_total  = 0
-        errors     = 0
+        total = len(rows)
+        new_total = 0
+        errors = 0
         print(f"Scanning {total:,} match files for player accountIds ...")
 
         for i, row in enumerate(rows, 1):
-            mid  = row["match_id"]
+            mid = row["match_id"]
             path = RAW_MATCHES_DIR / f"{mid}.json.gz"
 
             if not path.exists():
@@ -294,7 +327,7 @@ class Collect:
                 # Mark scanned so we don't retry; nothing to extract.
                 db.execute(
                     "UPDATE matches SET players_extracted_at=? WHERE match_id=?",
-                    (_now(), mid)
+                    (_now(), mid),
                 )
                 db.commit()
                 continue
@@ -307,22 +340,25 @@ class Collect:
                     item["attributes"]["stats"]["playerId"]
                     for item in data.get("included", [])
                     if item["type"] == "participant"
-                    and item.get("attributes", {}).get("stats", {}).get("playerId", "").startswith("account.")
+                    and item.get("attributes", {})
+                    .get("stats", {})
+                    .get("playerId", "")
+                    .startswith("account.")
                 }
 
-                now   = _now()
+                now = _now()
                 added = 0
                 for aid in account_ids:
                     cur = db.execute(
                         "INSERT OR IGNORE INTO players (account_id, status, discovered_at) "
                         "VALUES (?, 'pending_fetch', ?)",
-                        (aid, now)
+                        (aid, now),
                     )
                     added += cur.rowcount
 
                 db.execute(
                     "UPDATE matches SET players_extracted_at=? WHERE match_id=?",
-                    (now, mid)
+                    (now, mid),
                 )
                 db.commit()
                 new_total += added
@@ -335,7 +371,9 @@ class Collect:
                 print(f"  {_pad(i, total)}  +{new_total:,} new players so far")
 
         total_players = db.execute("SELECT COUNT(*) FROM players").fetchone()[0]
-        print(f"\nDone.  new_players={new_total:,}  errors={errors}  total_in_queue={total_players:,}")
+        print(
+            f"\nDone.  new_players={new_total:,}  errors={errors}  total_in_queue={total_players:,}"
+        )
 
     def players(self, key: int = 1, limit: int = None):
         """
@@ -347,7 +385,7 @@ class Collect:
             key:   API key index (1 = PUBG_API_KEY, 2 = PUBG_API_KEY_2, ...).
             limit: Stop after this many API calls (default: unlimited).
         """
-        db      = get_db()
+        db = get_db()
         headers = get_api_headers(key)
         RAW_PLAYERS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -356,10 +394,14 @@ class Collect:
         ).fetchone()[0]
 
         if pending == 0:
-            print("Player queue is empty. Run:  python collect.py collect build_player_queue")
+            print(
+                "Player queue is empty. Run:  python collect.py collect build_player_queue"
+            )
             return
 
-        print(f"key={key}  pending={pending:,}  {'limit=' + str(limit) if limit else 'no limit'}\n")
+        print(
+            f"key={key}  pending={pending:,}  {'limit=' + str(limit) if limit else 'no limit'}\n"
+        )
 
         fetched = errors = done = 0
 
@@ -368,9 +410,7 @@ class Collect:
                 break
 
             account_id = claim_one(
-                "players", "account_id",
-                "pending_fetch", "in_progress",
-                stale_minutes=5
+                "players", "account_id", "pending_fetch", "in_progress", stale_minutes=5
             )
             if account_id is None:
                 break
@@ -384,7 +424,7 @@ class Collect:
                 db.execute(
                     "UPDATE players SET status='fetched', claimed_at=NULL, "
                     "lifetime_fetched_at=? WHERE account_id=?",
-                    (_now(), account_id)
+                    (_now(), account_id),
                 )
                 db.commit()
                 print("already on disk — marked fetched")
@@ -404,7 +444,7 @@ class Collect:
                 db.execute(
                     "UPDATE players SET status='fetched', claimed_at=NULL, "
                     "lifetime_fetched_at=?, error=NULL WHERE account_id=?",
-                    (_now(), account_id)
+                    (_now(), account_id),
                 )
                 db.commit()
                 print("ok")
@@ -416,7 +456,7 @@ class Collect:
                 new_status = "not_found" if code == 404 else "pending_fetch"
                 db.execute(
                     "UPDATE players SET status=?, claimed_at=NULL, error=? WHERE account_id=?",
-                    (new_status, f"HTTP {code}", account_id)
+                    (new_status, f"HTTP {code}", account_id),
                 )
                 db.commit()
                 print(f"error  (HTTP {code})")
@@ -425,7 +465,7 @@ class Collect:
             except Exception as exc:
                 db.execute(
                     "UPDATE players SET status='pending_fetch', claimed_at=NULL, error=? WHERE account_id=?",
-                    (str(exc)[:200], account_id)
+                    (str(exc)[:200], account_id),
                 )
                 db.commit()
                 print(f"error  ({exc})")
@@ -449,7 +489,7 @@ class Collect:
             key:   API key index (1 = PUBG_API_KEY, 2 = PUBG_API_KEY_2, ...).
             limit: Stop after this many API calls (default: unlimited).
         """
-        db      = get_db()
+        db = get_db()
         headers = get_api_headers(key)
         RAW_PLAYERS_MATCHES_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -458,10 +498,14 @@ class Collect:
         ).fetchone()[0]
 
         if pending == 0:
-            print("Player matches queue is empty. Run:  python collect.py collect build_player_queue")
+            print(
+                "Player matches queue is empty. Run:  python collect.py collect build_player_queue"
+            )
             return
 
-        print(f"key={key}  pending={pending:,}  {'limit=' + str(limit) if limit else 'no limit'}\n")
+        print(
+            f"key={key}  pending={pending:,}  {'limit=' + str(limit) if limit else 'no limit'}\n"
+        )
 
         fetched = errors = done = 0
 
@@ -470,8 +514,10 @@ class Collect:
                 break
 
             account_id = claim_one(
-                "players", "account_id",
-                "pending_fetch", "in_progress",
+                "players",
+                "account_id",
+                "pending_fetch",
+                "in_progress",
                 stale_minutes=5,
                 status_col="matches_status",
                 claimed_at_col="matches_claimed_at",
@@ -487,7 +533,7 @@ class Collect:
                 db.execute(
                     "UPDATE players SET matches_status='fetched', matches_claimed_at=NULL, "
                     "players_matches_fetched_at=? WHERE account_id=?",
-                    (_now(), account_id)
+                    (_now(), account_id),
                 )
                 db.commit()
                 print("already on disk — marked fetched")
@@ -506,7 +552,7 @@ class Collect:
                 db.execute(
                     "UPDATE players SET matches_status='fetched', matches_claimed_at=NULL, "
                     "players_matches_fetched_at=?, matches_error=NULL WHERE account_id=?",
-                    (_now(), account_id)
+                    (_now(), account_id),
                 )
                 db.commit()
                 print("ok")
@@ -517,7 +563,7 @@ class Collect:
                 new_status = "not_found" if code == 404 else "pending_fetch"
                 db.execute(
                     "UPDATE players SET matches_status=?, matches_claimed_at=NULL, matches_error=? WHERE account_id=?",
-                    (new_status, f"HTTP {code}", account_id)
+                    (new_status, f"HTTP {code}", account_id),
                 )
                 db.commit()
                 print(f"error  (HTTP {code})")
@@ -526,7 +572,7 @@ class Collect:
             except Exception as exc:
                 db.execute(
                     "UPDATE players SET matches_status='pending_fetch', matches_claimed_at=NULL, matches_error=? WHERE account_id=?",
-                    (str(exc)[:200], account_id)
+                    (str(exc)[:200], account_id),
                 )
                 db.commit()
                 print(f"error  ({exc})")
@@ -545,7 +591,7 @@ class Collect:
             workers: Thread pool size per process (default: 4).
             limit:   Max downloads this run (default: unlimited).
         """
-        db  = get_db()
+        db = get_db()
         RAW_DIR.mkdir(parents=True, exist_ok=True)
 
         pending = db.execute(
@@ -556,12 +602,14 @@ class Collect:
             print("Nothing to download. Run:  python collect.py collect matches")
             return
 
-        print(f"pending={pending:,}  workers={workers}  {'limit=' + str(limit) if limit else 'no limit'}\n")
+        print(
+            f"pending={pending:,}  workers={workers}  {'limit=' + str(limit) if limit else 'no limit'}\n"
+        )
 
         def _download(match_id: str, url: str):
             out = RAW_DIR / f"{match_id}.json.gz"
             tmp = RAW_DIR / f"{match_id}.json.gz.tmp.{match_id[-8:]}"
-            r   = requests.get(url, timeout=120)
+            r = requests.get(url, timeout=120)
             r.raise_for_status()
             events = r.json()
             # Save raw file immediately
@@ -569,7 +617,8 @@ class Collect:
                 json.dump(events, f)
             tmp.rename(out)
             num_real = sum(
-                1 for e in events
+                1
+                for e in events
                 if e.get("_T") == "LogMatchStart"
                 for ch in e.get("characters", [])
                 if ch["character"]["type"] == "user"
@@ -587,9 +636,11 @@ class Collect:
                     if limit and (total_done + len(futures)) >= limit:
                         break
                     row = claim_one(
-                        "matches", "match_id",
-                        "pending_telem", "in_progress_telem",
-                        stale_minutes=10
+                        "matches",
+                        "match_id",
+                        "pending_telem",
+                        "in_progress_telem",
+                        stale_minutes=10,
                     )
                     if row is None:
                         break
@@ -611,16 +662,18 @@ class Collect:
                         db.execute(
                             "UPDATE matches SET status='skipped', claimed_at=NULL, "
                             "num_real_players=?, telem_fetched_at=? WHERE match_id=?",
-                            (num_real, now, mid)
+                            (num_real, now, mid),
                         )
                         db.commit()
-                        print(f"  [{total_done}] {mid}  skipped  ({num_real} real players)")
+                        print(
+                            f"  [{total_done}] {mid}  skipped  ({num_real} real players)"
+                        )
                         bot_skipped += 1
                     else:
                         db.execute(
                             "UPDATE matches SET status='telem_fetched', claimed_at=NULL, "
                             "num_real_players=?, telem_fetched_at=? WHERE match_id=?",
-                            (num_real, now, mid)
+                            (num_real, now, mid),
                         )
                         db.commit()
                         print(f"  [{total_done}] {mid}  ok  ({num_real} real players)")
@@ -631,7 +684,7 @@ class Collect:
                         # CDN URL has expired — mark skipped so we never retry it
                         db.execute(
                             "UPDATE matches SET status='skipped', claimed_at=NULL, error='CDN 403 - URL expired' WHERE match_id=?",
-                            (mid,)
+                            (mid,),
                         )
                         db.commit()
                         print(f"  [{total_done}] {mid}  skipped  (CDN URL expired)")
@@ -639,7 +692,7 @@ class Collect:
                     else:
                         db.execute(
                             "UPDATE matches SET status='pending_telem', claimed_at=NULL, error=? WHERE match_id=?",
-                            (f"HTTP {code}", mid)
+                            (f"HTTP {code}", mid),
                         )
                         db.commit()
                         print(f"  [{total_done}] {mid}  error  (HTTP {code})")
@@ -647,7 +700,7 @@ class Collect:
                 except Exception as exc:
                     db.execute(
                         "UPDATE matches SET status='pending_telem', claimed_at=NULL, error=? WHERE match_id=?",
-                        (str(exc)[:200], mid)
+                        (str(exc)[:200], mid),
                     )
                     db.commit()
                     print(f"  [{total_done}] {mid}  error  ({exc})")
@@ -655,7 +708,9 @@ class Collect:
 
                 _fill_pool()  # keep the pool topped up
 
-        print(f"\nDone.  downloaded={done}  skipped(bots)={bot_skipped}  errors={errors}")
+        print(
+            f"\nDone.  downloaded={done}  skipped(bots)={bot_skipped}  errors={errors}"
+        )
 
     def process(self):
         """
@@ -673,15 +728,17 @@ class Collect:
             print("Nothing to process. Run:  python collect.py collect telemetry")
             return
 
-        total  = len(rows)
+        total = len(rows)
         errors = 0
         print(f"Processing {total:,} telemetry files …\n")
 
         all_matches = []
-        batches     = {k: [] for k in ("roster", "knocks", "revives", "kills", "game_state")}
+        batches = {
+            k: [] for k in ("roster", "knocks", "revives", "kills", "game_state")
+        }
 
         for i, row in enumerate(rows, 1):
-            mid  = row["match_id"]
+            mid = row["match_id"]
             path = RAW_DIR / f"{mid}.json.gz"
             print(f"  {_pad(i, total)} {mid}", end="  ", flush=True)
 
@@ -695,17 +752,21 @@ class Collect:
                     events = json.load(f)
 
                 parsed = parse_telemetry(mid, events)
-                meta   = db.execute("SELECT * FROM matches WHERE match_id=?", (mid,)).fetchone()
+                meta = db.execute(
+                    "SELECT * FROM matches WHERE match_id=?", (mid,)
+                ).fetchone()
 
-                all_matches.append({
-                    "match_id":         mid,
-                    "match_type":       meta["match_type"],
-                    "game_mode":        meta["game_mode"],
-                    "map_name":         meta["map_name"],
-                    "duration":         meta["duration"],
-                    "created_at":       meta["created_at"],
-                    "num_real_players": parsed["num_real_players"],
-                })
+                all_matches.append(
+                    {
+                        "match_id": mid,
+                        "match_type": meta["match_type"],
+                        "game_mode": meta["game_mode"],
+                        "map_name": meta["map_name"],
+                        "duration": meta["duration"],
+                        "created_at": meta["created_at"],
+                        "num_real_players": parsed["num_real_players"],
+                    }
+                )
 
                 for key in batches:
                     if not parsed[key].empty:
@@ -718,7 +779,7 @@ class Collect:
 
                 db.execute(
                     "UPDATE matches SET status='processed', processed_at=? WHERE match_id=?",
-                    (_now(), mid)
+                    (_now(), mid),
                 )
                 db.commit()
                 print(
@@ -728,7 +789,9 @@ class Collect:
                 )
 
             except Exception as exc:
-                db.execute("UPDATE matches SET error=? WHERE match_id=?", (str(exc)[:200], mid))
+                db.execute(
+                    "UPDATE matches SET error=? WHERE match_id=?", (str(exc)[:200], mid)
+                )
                 db.commit()
                 print(f"error  ({exc})")
                 errors += 1
@@ -744,10 +807,10 @@ class Collect:
     def all(self):
         """Run the full pipeline: samples → matches → build_player_queue → telemetry → process."""
         for label, fn in [
-            ("Phase 1 — Samples",           self.samples),
-            ("Phase 2 — Match metadata",     self.matches),
-            ("Phase 3 — Player queue",       self.build_player_queue),
-            ("Phase 4 — Telemetry downloads",self.telemetry),
+            ("Phase 1 — Samples", self.samples),
+            ("Phase 2 — Match metadata", self.matches),
+            ("Phase 3 — Player queue", self.build_player_queue),
+            ("Phase 4 — Telemetry downloads", self.telemetry),
             ("Phase 5 — Process to parquet", self.process),
         ]:
             print("=" * 60)

@@ -5,7 +5,7 @@ import time
 
 import requests
 
-from .config import API_HEADERS, BASE_URL, CALLS_PER_MINUTE
+from ..config import API_HEADERS, BASE_URL, CALLS_PER_MINUTE
 
 
 class _RateLimiter:

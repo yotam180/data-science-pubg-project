@@ -16,9 +16,9 @@ from collections import Counter
 
 import pandas as pd
 
-from .config  import POSITIONS_DIR, PROCESSED_DIR, RAW_DIR
-from .db      import get_db
-from .storage import read_parquet
+from ..config import POSITIONS_DIR, PROCESSED_DIR, RAW_DIR
+from ..collection.db import get_db
+from ..storage import read_parquet
 
 
 class Debug:
