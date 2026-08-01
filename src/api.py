@@ -51,5 +51,9 @@ def match_url(match_id: str) -> str:
     return f"{BASE_URL}/matches/{match_id}"
 
 
+def player_url(account_id: str) -> str:
+    return f"{BASE_URL}/players/{account_id}"
+
+
 def player_lifetime_url(account_id: str) -> str:
     return f"{BASE_URL}/players/{account_id}/seasons/lifetime"

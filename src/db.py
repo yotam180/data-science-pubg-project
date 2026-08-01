@@ -12,7 +12,9 @@ def _utcnow() -> str:
 
 def claim_one(table: str, id_col: str,
               pending_status: str, in_progress_status: str,
-              stale_minutes: int = 5):
+              stale_minutes: int = 5,
+              status_col: str = "status",
+              claimed_at_col: str = "claimed_at"):
     """
     Atomically claim one row for processing. Safe across concurrent processes.
 
@@ -21,6 +23,9 @@ def claim_one(table: str, id_col: str,
 
     Returns the claimed id value, or None if the queue is empty.
     Stale in-progress rows (crashed workers) are re-claimed after stale_minutes.
+
+    status_col / claimed_at_col allow driving a secondary queue on the same
+    table (e.g. matches_status / matches_claimed_at on the players table).
     """
     stale = (datetime.now(timezone.utc) - timedelta(minutes=stale_minutes)).isoformat()
     now   = _utcnow()
@@ -32,15 +37,15 @@ def claim_one(table: str, id_col: str,
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(f"""
             SELECT {id_col} FROM {table}
-            WHERE  status = ?
-                OR (status = ? AND claimed_at < ?)
+            WHERE  {status_col} = ?
+                OR ({status_col} = ? AND {claimed_at_col} < ?)
             ORDER  BY rowid
             LIMIT  1
         """, (pending_status, in_progress_status, stale)).fetchone()
         if row:
             conn.execute(f"""
                 UPDATE {table}
-                SET    status = ?, claimed_at = ?
+                SET    {status_col} = ?, {claimed_at_col} = ?
                 WHERE  {id_col} = ?
             """, (in_progress_status, now, row[id_col]))
         conn.execute("COMMIT")
@@ -120,6 +125,10 @@ def get_db() -> sqlite3.Connection:
     for col_def in [
         "claimed_at TEXT",
         "error TEXT",
+        "matches_status TEXT NOT NULL DEFAULT 'pending_fetch'",
+        "matches_claimed_at TEXT",
+        "players_matches_fetched_at TEXT",
+        "matches_error TEXT",
     ]:
         try:
             conn.execute(f"ALTER TABLE players ADD COLUMN {col_def}")

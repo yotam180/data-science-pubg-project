@@ -8,6 +8,8 @@ See docs/collection-howto.md for full usage.
     python collect.py collect parse_meta [--limit N]
     python collect.py collect telemetry [--workers N] [--limit N]
     python collect.py collect process
+    python collect.py collect players [--key N] [--limit N]
+    python collect.py collect player_matches [--key N] [--limit N]
     python collect.py collect all
 
     python collect.py debug status

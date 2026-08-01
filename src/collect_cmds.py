@@ -17,8 +17,8 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 import requests
 
-from .api      import api_get, match_url, player_lifetime_url, samples_url
-from .config   import ALLOWED_GAME_MODES, MIN_REAL_PLAYERS, POSITIONS_DIR, RAW_DIR, RAW_MATCHES_DIR, RAW_PLAYERS_DIR, get_api_headers
+from .api      import api_get, match_url, player_lifetime_url, player_url, samples_url
+from .config   import ALLOWED_GAME_MODES, MIN_REAL_PLAYERS, POSITIONS_DIR, RAW_DIR, RAW_MATCHES_DIR, RAW_PLAYERS_DIR, RAW_PLAYERS_MATCHES_DIR, get_api_headers
 from .db       import claim_one, get_db
 from .parser   import parse_match_meta, parse_telemetry
 from .storage  import append_parquet
@@ -425,6 +425,107 @@ class Collect:
             except Exception as exc:
                 db.execute(
                     "UPDATE players SET status='pending_fetch', claimed_at=NULL, error=? WHERE account_id=?",
+                    (str(exc)[:200], account_id)
+                )
+                db.commit()
+                print(f"error  ({exc})")
+                errors += 1
+
+            done += 1
+
+        print(f"\nDone.  fetched={fetched}  errors={errors}")
+
+    def player_matches(self, key: int = 1, limit: int = None):
+        """
+        Fetch the recent match-history list for every player in the queue.
+        Hits GET /players/{account_id} (not the lifetime/seasons endpoint).
+        Raw responses are saved to data/raw/players_matches/ — lifetime data
+        in data/raw/players_lifetime/ is never touched.
+
+        Uses a separate matches_status column on the players table so this
+        queue is completely independent of the lifetime fetch queue.
+
+        Args:
+            key:   API key index (1 = PUBG_API_KEY, 2 = PUBG_API_KEY_2, ...).
+            limit: Stop after this many API calls (default: unlimited).
+        """
+        db      = get_db()
+        headers = get_api_headers(key)
+        RAW_PLAYERS_MATCHES_DIR.mkdir(parents=True, exist_ok=True)
+
+        pending = db.execute(
+            "SELECT COUNT(*) FROM players WHERE matches_status='pending_fetch'"
+        ).fetchone()[0]
+
+        if pending == 0:
+            print("Player matches queue is empty. Run:  python collect.py collect build_player_queue")
+            return
+
+        print(f"key={key}  pending={pending:,}  {'limit=' + str(limit) if limit else 'no limit'}\n")
+
+        fetched = errors = done = 0
+
+        while True:
+            if limit and done >= limit:
+                break
+
+            account_id = claim_one(
+                "players", "account_id",
+                "pending_fetch", "in_progress",
+                stale_minutes=5,
+                status_col="matches_status",
+                claimed_at_col="matches_claimed_at",
+            )
+            if account_id is None:
+                break
+
+            print(f"  [{done + 1}] {account_id}", end="  ", flush=True)
+
+            raw_path = RAW_PLAYERS_MATCHES_DIR / f"{account_id}.json.gz"
+
+            if raw_path.exists():
+                db.execute(
+                    "UPDATE players SET matches_status='fetched', matches_claimed_at=NULL, "
+                    "players_matches_fetched_at=? WHERE account_id=?",
+                    (_now(), account_id)
+                )
+                db.commit()
+                print("already on disk — marked fetched")
+                fetched += 1
+                done += 1
+                continue
+
+            try:
+                data = api_get(player_url(account_id), headers=headers)
+
+                tmp = RAW_PLAYERS_MATCHES_DIR / f"{account_id}.json.gz.tmp"
+                with gzip.open(tmp, "wt", encoding="utf-8") as f:
+                    json.dump(data, f)
+                tmp.rename(raw_path)
+
+                db.execute(
+                    "UPDATE players SET matches_status='fetched', matches_claimed_at=NULL, "
+                    "players_matches_fetched_at=?, matches_error=NULL WHERE account_id=?",
+                    (_now(), account_id)
+                )
+                db.commit()
+                print("ok")
+                fetched += 1
+
+            except requests.HTTPError as exc:
+                code = exc.response.status_code if exc.response is not None else "?"
+                new_status = "not_found" if code == 404 else "pending_fetch"
+                db.execute(
+                    "UPDATE players SET matches_status=?, matches_claimed_at=NULL, matches_error=? WHERE account_id=?",
+                    (new_status, f"HTTP {code}", account_id)
+                )
+                db.commit()
+                print(f"error  (HTTP {code})")
+                errors += 1
+
+            except Exception as exc:
+                db.execute(
+                    "UPDATE players SET matches_status='pending_fetch', matches_claimed_at=NULL, matches_error=? WHERE account_id=?",
                     (str(exc)[:200], account_id)
                 )
                 db.commit()
