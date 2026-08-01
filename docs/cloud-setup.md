@@ -21,7 +21,7 @@ Keep it up to date and use it as a teardown checklist when the run is complete.
 | Instance ID | `i-0ddbcedfedfbf9ba2` |
 | Type | `t3.small` (2 vCPU, 2 GB RAM) |
 | AMI | Amazon Linux 2023 (`ami-07ab13a91f7d7a8af`) |
-| Public IP | `54.91.90.130` *(elastic IPs not used — this may change on stop/start)* |
+| Public IP | `54.86.67.249` *(elastic IPs not used — this may change on stop/start)* |
 | Key pair name | `pubg-data-science` |
 | Tag | `Project=pubg-data-science` |
 
@@ -56,7 +56,7 @@ Keep it up to date and use it as a teardown checklist when the run is complete.
 |---|---|
 | Name | `pubg-data-science` |
 | Local file | `pubg-ec2.pem` (project root, gitignored) |
-| SSH command | `ssh -i pubg-ec2.pem ec2-user@54.91.90.130` |
+| SSH command | `ssh -i pubg-ec2.pem ec2-user@54.86.67.249` |
 
 ---
 
@@ -172,7 +172,7 @@ adds them to the `players` table.
 
 ```bash
 # Connect
-ssh -i pubg-ec2.pem ec2-user@54.91.90.130
+ssh -i pubg-ec2.pem ec2-user@54.86.67.249
 
 # Live tail — all services interleaved
 sudo journalctl -u pubg-matches -u pubg-players -u pubg-telemetry -f
@@ -296,7 +296,7 @@ while telemetry is accumulating.
 tar -czf /tmp/pubg_raw.tar.gz /data/raw/ /data/state/
 
 # Option A: scp directly
-scp -i pubg-ec2.pem ec2-user@54.91.90.130:/tmp/pubg_raw.tar.gz ./
+scp -i pubg-ec2.pem ec2-user@54.86.67.249:/tmp/pubg_raw.tar.gz ./
 
 # Option B: push to S3 first (faster, resumable)
 aws s3 cp /tmp/pubg_raw.tar.gz s3://<your-bucket>/pubg_raw.tar.gz
