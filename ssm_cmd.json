@@ -1,0 +1,9 @@
+{
+  "InstanceIds": ["i-0ddbcedfedfbf9ba2"],
+  "DocumentName": "AWS-RunShellScript",
+  "Parameters": {
+    "commands": [
+      "cd /home/ec2-user/pubg && python3.11 check_progress.py"
+    ]
+  }
+}

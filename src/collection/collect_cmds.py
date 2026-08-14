@@ -17,7 +17,6 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 import requests
 
-from .api import api_get, match_url, player_lifetime_url, player_url, samples_url
 from ..config import (
     ALLOWED_GAME_MODES,
     MIN_REAL_PLAYERS,
@@ -28,9 +27,10 @@ from ..config import (
     RAW_PLAYERS_MATCHES_DIR,
     get_api_headers,
 )
-from .db import claim_one, get_db
 from ..parsing.parser import parse_match_meta, parse_telemetry
 from ..storage import append_parquet
+from .api import api_get, match_url, player_lifetime_url, player_url, samples_url
+from .db import claim_one, get_db
 
 
 def _now() -> str:
